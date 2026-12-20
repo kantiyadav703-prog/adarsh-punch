@@ -25,6 +25,7 @@ button:disabled{opacity:.5}
 <video id="v" autoplay playsinline muted></video>
 <input id="code" placeholder="Employee ID" autocapitalize="characters">
 <p id="who" role="status"></p>
+<input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="Supervisor PIN (first time only)" style="display:none">
 <button id="btn" disabled>Punch</button>
 <p id="msg" role="status"></p>
 </main>
@@ -78,6 +79,9 @@ async function lookup() {
     if (ecode !== $('code').value.trim()) return;
     $('who').textContent = j.msg;
     found = j.ok;
+    const np = j.ok && j.needPin;
+    $('pin').style.display = np ? '' : 'none';
+    if (!np) $('pin').value = '';
     upd();
   } catch (e) { $('who').textContent = 'No reply from the server. Type the ID again'; }
 }
@@ -85,6 +89,7 @@ $('code').oninput = () => {
   found = false;
   $('btn').disabled = true;
   $('who').textContent = '';
+  $('pin').style.display = 'none';
   say('');
   clearTimeout(timer);
   timer = setTimeout(lookup, 700);
@@ -95,6 +100,8 @@ $('btn').onclick = async () => {
   const ecode = $('code').value.trim(), v = $('v');
   if (!ecode) return say('Enter your Employee ID');
   if (!v.videoWidth) return say('Camera is not on');
+  const pin = $('pin').value.trim();
+  if ($('pin').style.display !== 'none' && !pin) return say('First punch: the supervisor must enter the PIN to register your face');
   $('btn').disabled = true;
   const done = t => { say(t); upd(); };
   say('Checking face...');
@@ -111,9 +118,9 @@ $('btn').onclick = async () => {
     c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
     try {
       const r = await fetch(URL_, { method: 'POST', body: JSON.stringify({ ecode, device,
-        lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, face: face, photo: c.toDataURL('image/jpeg', .7) }) });
+        lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, face: face, pin: pin, photo: c.toDataURL('image/jpeg', .7) }) });
       const j = await r.json();
-      if (j.ok) { try { localStorage.setItem('am_code', ecode); } catch (e) {} green(j.msg); }
+      if (j.ok) { try { localStorage.setItem('am_code', ecode); } catch (e) {} $('pin').value = ''; $('pin').style.display = 'none'; green(j.msg); }
       done(j.msg);
     } catch (e) { done('No reply from the server. Ask your supervisor to check the entry before trying again'); }
   }, () => done('Turn on location and allow permission'), { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
