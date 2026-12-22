@@ -17,6 +17,9 @@ button:disabled{opacity:.5}
 #who{font-size:22px;margin:12px 0 0;min-height:1.5em}
 #ok{display:none;position:fixed;inset:0;z-index:99;background:#16a34a;color:#fff;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:24px;font-weight:800;font-size:26px}
 #ok b{display:block;font-size:110px;line-height:1}
+#err{display:none;position:fixed;inset:0;z-index:100;background:#dc2626;color:#fff;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:24px;font-weight:800;font-size:24px;cursor:pointer}
+#err b{display:block;font-size:100px;line-height:1;margin-bottom:8px}
+#err small{display:block;margin-top:22px;font-size:16px;font-weight:600;opacity:.9}
 </style>
 </head>
 <body>
@@ -30,12 +33,21 @@ button:disabled{opacity:.5}
 <p id="msg" role="status"></p>
 </main>
 <div id="ok" role="alert"><b>&#10003;</b><div id="okt"></div></div>
+<div id="err" role="alert"><b>!</b><div id="errt"></div><small>Tap anywhere to close</small></div>
 <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.js"></script>
 <script>
 // Paste your Apps Script /exec URL HERE
 const URL_ = 'https://script.google.com/macros/s/AKfycbxYDGJLyrlXpGXowoLf1_Vf6pjpQt4tMLi9Iu4p4el81dYrwvP98VHHO2ILMlZhwr1c/exec';
 const $ = id => document.getElementById(id);
 const say = t => $('msg').textContent = t;
+// every error: full RED screen, message in the middle (tap to close)
+const bad = t => {
+  say('');
+  $('errt').textContent = t;
+  $('err').style.display = 'flex';
+  try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+};
+$('err').onclick = () => { $('err').style.display = 'none'; };
 let device = '';
 try {
   device = localStorage.getItem('am_dev') || Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
@@ -44,7 +56,7 @@ try {
 } catch (e) {}
 navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } })
   .then(s => $('v').srcObject = s)
-  .catch(() => say('Allow camera permission and reload the page'));
+  .catch(() => bad('Allow camera permission and reload the page'));
 
 // ID likhte hi naam dikhao; naam milne par hi Punch button chalu hoga
 let timer, found = false, faceReady = false;
@@ -58,7 +70,7 @@ say('Loading face check...');
   faceapi.nets.faceLandmark68Net.loadFromUri(MODEL),
   faceapi.nets.faceRecognitionNet.loadFromUri(MODEL)
 ])).then(() => { faceReady = true; say(''); upd(); })
-  .catch(() => say('Face check could not load. Check internet and reload the page'));
+  .catch(() => bad('Face check could not load. Check internet and reload the page'));
 
 // full green screen after a successful punch
 const green = t => {
@@ -98,12 +110,12 @@ lookup();
 
 $('btn').onclick = async () => {
   const ecode = $('code').value.trim(), v = $('v');
-  if (!ecode) return say('Enter your Employee ID');
-  if (!v.videoWidth) return say('Camera is not on');
+  if (!ecode) return bad('Enter your Employee ID');
+  if (!v.videoWidth) return bad('Camera is not on');
   const pin = $('pin').value.trim();
-  if ($('pin').style.display !== 'none' && !pin) return say('First punch: the supervisor must enter the PIN to register your face');
+  if ($('pin').style.display !== 'none' && !pin) return bad('First punch: the supervisor must enter the PIN to register your face');
   $('btn').disabled = true;
-  const done = t => { say(t); upd(); };
+  const done = (t, ok) => { if (ok) say(t); else bad(t); upd(); };
   say('Checking face...');
   let face;
   try {
@@ -121,7 +133,7 @@ $('btn').onclick = async () => {
         lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, face: face, pin: pin, photo: c.toDataURL('image/jpeg', .7) }) });
       const j = await r.json();
       if (j.ok) { try { localStorage.setItem('am_code', ecode); } catch (e) {} $('pin').value = ''; $('pin').style.display = 'none'; green(j.msg); }
-      done(j.msg);
+      done(j.msg, j.ok);
     } catch (e) { done('No reply from the server. Ask your supervisor to check the entry before trying again'); }
   }, () => done('Turn on location and allow permission'), { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
 };
