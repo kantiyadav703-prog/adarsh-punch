@@ -86,10 +86,11 @@ async function lookup() {
   if (!ecode) return;
   $('who').textContent = 'Checking...';
   try {
-    const r = await fetch(URL_, { method: 'POST', body: JSON.stringify({ action: 'name', ecode }) });
+    const r = await fetch(URL_, { method: 'POST', body: JSON.stringify({ action: 'name', ecode, device }) });
     const j = await r.json();
     if (ecode !== $('code').value.trim()) return;
     $('who').textContent = j.msg;
+    if (!j.ok && /phone/i.test(j.msg)) bad(j.msg);
     found = j.ok;
     const np = j.ok && j.needPin;
     $('pin').style.display = np ? '' : 'none';
@@ -124,18 +125,40 @@ $('btn').onclick = async () => {
     face = Array.from(r.descriptor, x => Math.round(x * 1e4) / 1e4);
   } catch (e) { return done('Face check failed. Reload the page and try again'); }
   say('Checking location...');
-  navigator.geolocation.getCurrentPosition(async p => {
-    const c = document.createElement('canvas');
-    c.width = 480; c.height = Math.round(480 * v.videoHeight / v.videoWidth);
-    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  // photo abhi le lo, jab chehra camera ke saamne hai
+  const c = document.createElement('canvas');
+  c.width = 480; c.height = Math.round(480 * v.videoHeight / v.videoWidth);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  const photo = c.toDataURL('image/jpeg', .7);
+
+  if (!navigator.geolocation) return done('This browser does not support location');
+  let best = null, finished = false, watch, stop;
+  const finish = async denied => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(stop);
+    navigator.geolocation.clearWatch(watch);
+    if (denied) return done('Location permission is blocked. Allow it in phone settings and reload');
+    if (!best) return done('Location not received. Turn on phone Location and try again');
+    if (best.accuracy > 100) return done('GPS is weak (' + Math.round(best.accuracy) + ' metres). Turn on Precise location, go to an open area and try again');
+    say('Saving...');
     try {
       const r = await fetch(URL_, { method: 'POST', body: JSON.stringify({ ecode, device,
-        lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, face: face, pin: pin, photo: c.toDataURL('image/jpeg', .7) }) });
+        lat: best.latitude, lng: best.longitude, acc: best.accuracy, face, pin, photo }) });
       const j = await r.json();
       if (j.ok) { try { localStorage.setItem('am_code', ecode); } catch (e) {} $('pin').value = ''; $('pin').style.display = 'none'; green(j.msg); }
       done(j.msg, j.ok);
     } catch (e) { done('No reply from the server. Ask your supervisor to check the entry before trying again'); }
-  }, () => done('Turn on location and allow permission'), { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  };
+  // 30 second tak behtar GPS ka intezar
+  stop = setTimeout(() => finish(), 30000);
+  watch = navigator.geolocation.watchPosition(p => {
+    if (finished) return;
+    if (!best || p.coords.accuracy < best.accuracy) best = p.coords;
+    say('Checking location... ' + Math.round(best.accuracy) + ' m');
+    if (best.accuracy <= 100) finish();
+  }, e => { if (e.code === 1) finish(true); },
+  { enableHighAccuracy: true, maximumAge: 0 });
 };
 </script>
 </body>
